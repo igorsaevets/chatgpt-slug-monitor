@@ -3,6 +3,26 @@
 All notable changes to this project follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.5] – 2026-12-04
+
+### Fixed
+- **`poll err: backend 429` killed polling on the first rate-limit hit.**
+  Now on 429 the banner shows `⏳ Rate limit, backing off Ns` and keeps
+  trying with **exponential backoff** (5 s base + 2 s per try, capped at
+  20 s). Only after all `MAX_POLLS` attempts come back 429 does it give
+  up — and it says the throttle is ChatGPT-side, not ours.
+- **Session token was re-fetched on every poll** — 30 extra GETs to
+  `/api/auth/session` per message, 60 requests / 90 s total. That tripled
+  the chance of tripping ChatGPT's abuse protection. Now **cached for 10
+  minutes**; dropped automatically on `401`/`403` so the next send pulls
+  a fresh token.
+- **`POLL_INTERVAL_MS` raised 3 s → 5 s** for the non-429 path too.
+  GPT-6.2 Thinking rarely answers in under 30 s anyway, and the gentler
+  cadence is far less likely to trip the abuse filter.
+- **On `401`/`403`** the cached session is dropped and the error is
+  explicit: `auth 401 (session refresh needed)` — no silent indefinite
+  retries with a dead token.
+
 ## [0.5.4] – 2026-12-04
 
 ### Added

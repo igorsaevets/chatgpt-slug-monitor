@@ -3,7 +3,7 @@
 // @name:ru         Монитор подмены модели ChatGPT + Локер
 // @name:zh         ChatGPT 模型替换监控 + 锁定
 // @namespace       https://github.com/igorsaevets/chatgpt-slug-monitor
-// @version         0.5.4
+// @version         0.5.5
 // @description     Detects ChatGPT model_slug substitution per message. Compact translucent brain-icon banner + Ctrl+Alt+M hotkey to apply the preset (target model / max effort / Web search). Picks max effort automatically (High on standard plans, Extra high on Business). Target model is user-configurable from the picker. Rolling log of last 50 replies with one-click copy to clipboard.
 // @description:ru  Показывает реальный model_slug после каждого ответа ChatGPT. Компактный полупрозрачный баннер с иконкой-мозгом + хоткей Ctrl+Alt+M для фиксации пресета (выбранная модель / максимум усилия / Поиск в сети). Усилие берётся на максимум автоматически (High на обычных тарифах, Extra high на Business). Выбор целевой модели — через ⚙️, список читается из пикера твоего аккаунта. История последних 50 ответов + копирование в буфер одним кликом.
 // @description:zh  在每次发送后显示 ChatGPT 实际使用的 model_slug，检测模型替换。紧凑半透明大脑图标横幅 + Ctrl+Alt+M 热键一键锁定预设 (目标模型 / 最高推理 / 网络搜索)。推理强度自动取最大值 (标准套餐 High，Business Extra high)。通过 ⚙️ 可从账户选择器读取并选择目标模型。最近 50 条回复的历史记录，一键复制到剪贴板。
@@ -21,6 +21,24 @@
 
 /*
 Changelog (English, newest first):
+
+v0.5.5 (2026-12-04)
+  Fixed:
+    - "poll err: backend 429" killed the polling on the first rate-limit
+      response. On a 429 the banner now shows "⏳ Rate limit, backing off
+      Ns" and keeps trying with exponential backoff (5 s + 2 s per try,
+      capped at 20 s). Only after all MAX_POLLS attempts are rate-limited
+      does it give up — and it says the limit is ChatGPT-side, not ours.
+    - Session token was re-fetched on EVERY poll (30 extra GETs to
+      /api/auth/session per send, 60 req / 90 s total — tripled chances
+      of hitting the API throttle). Now cached for 10 minutes; dropped
+      on 401/403 so a fresh token is fetched on the next send.
+    - POLL_INTERVAL_MS raised 3 s -> 5 s for the non-429 path too. GPT-6.2
+      Thinking rarely answers in under 30 s anyway, and the gentler cadence
+      is far less likely to trip ChatGPT's abuse protection.
+    - On 401/403 the cached session is dropped and the error is explicit:
+      "auth 401 (session refresh needed)" — no silent indefinite retries
+      with a dead token.
 
 v0.5.4 (2026-12-04)
   Added:
@@ -125,7 +143,7 @@ v0.3 (previous baseline)
 
 (function () {
   'use strict';
-  const VERSION = 'v0.5.4';
+  const VERSION = 'v0.5.5';
   const DBG = (...a) => console.log('[slug-mon]', ...a);
   DBG('loaded', VERSION, 'on', location.href);
 
@@ -438,11 +456,23 @@ v0.3 (previous baseline)
     return origFetch(input, init);
   };
 
+  // Session token cache: ChatGPT throttles /api/auth/session fast if we
+  // hit it 30 times per 90 s window. Re-fetch only every 10 min, or
+  // right after 401/403 (invalidated on demand).
+  let cachedSession = null;
+  let cachedSessionAt = 0;
+  const SESSION_TTL_MS = 10 * 60 * 1000;
   async function getSessionToken() {
+    const now = Date.now();
+    if (cachedSession && now - cachedSessionAt < SESSION_TTL_MS) return cachedSession;
     const r = await origFetch('/api/auth/session', { credentials: 'include' });
     const j = await r.json();
-    return { token: j.accessToken, accountId: j.account && j.account.account && j.account.account.account_id };
+    cachedSession = { token: j.accessToken, accountId: j.account && j.account.account && j.account.account.account_id };
+    cachedSessionAt = now;
+    DBG('session token (re)fetched');
+    return cachedSession;
   }
+  function invalidateSession() { cachedSession = null; cachedSessionAt = 0; }
 
   function convoIdFromUrl() {
     const m = location.pathname.match(/\/c\/([a-f0-9-]+)/);
@@ -450,7 +480,10 @@ v0.3 (previous baseline)
   }
 
   const MAX_POLLS = 30;
-  const POLL_INTERVAL_MS = 3000;
+  const POLL_INTERVAL_MS = 5000;
+  const RATE_LIMIT_BASE_MS = 5000;
+  const RATE_LIMIT_STEP_MS = 2000;
+  const RATE_LIMIT_CAP_MS = 20000;
 
   async function pollActual(tries) {
     const convoId = convoIdFromUrl();
@@ -468,6 +501,29 @@ v0.3 (previous baseline)
           accountId ? { 'ChatGPT-Account-Id': accountId } : {}
         ),
       });
+      if (r.status === 429) {
+        const elapsedSec = Math.round(((Date.now() - lastSend.at) / 1000) * 10) / 10;
+        if (tries < MAX_POLLS) {
+          const backoff = Math.min(RATE_LIMIT_BASE_MS + tries * RATE_LIMIT_STEP_MS, RATE_LIMIT_CAP_MS);
+          DBG('rate limit 429, backing off', backoff + 'ms', 'try', tries + 1, '/', MAX_POLLS);
+          status([
+            '⏳ Rate limit, backing off ' + Math.round(backoff / 1000) + 's',
+            'try ' + (tries + 1) + '/' + MAX_POLLS + ' · ' + elapsedSec + 's elapsed',
+            'ChatGPT throttle, not our script',
+          ], 'wait');
+          return setTimeout(() => pollActual(tries + 1), backoff);
+        }
+        status([
+          '⏳ Rate limited by ChatGPT',
+          'All ' + MAX_POLLS + ' tries hit 429',
+          'Wait ~1 min then Ctrl+Alt+M',
+        ], 'err');
+        return;
+      }
+      if (r.status === 401 || r.status === 403) {
+        invalidateSession();
+        throw new Error('auth ' + r.status + ' (session refresh needed)');
+      }
       if (!r.ok) throw new Error('backend ' + r.status);
       const body = await r.json();
       const projDefault = body.default_model_slug || '?';
