@@ -170,24 +170,13 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
     el.dispatchEvent(new KeyboardEvent('keyup', o));
   }
 
-  // Default model of the account ("Последняя" in the picker), from ChatGPT's
-  // own models cache; null when absent or ambiguous. Memoized for 60 s.
-  let defSlugMemo = { at: 0, v: null };
-  function defaultModelSlug() {
-    if (Date.now() - defSlugMemo.at < 60000) return defSlugMemo.v;
-    const found = [];
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (!/\/models$/.test(k)) continue;
-        const j = JSON.parse(localStorage.getItem(k) || 'null');
-        const v = j && j.value && j.value.defaultModelSlug;
-        if (v) found.push(v);
-      }
-    } catch {}
-    const u = uniq(found);
-    defSlugMemo = { at: Date.now(), v: u.length === 1 ? u[0] : null };
-    return defSlugMemo.v;
+  // What "Последняя" (Latest) stands for: the first versioned radio of the
+  // picker ("GPT-6.2"), remembered whenever the script reads the menu. NOT the
+  // models cache: its defaultModelSlug is "gpt-5-6" (Instant), measured 2026-12-04.
+  const LATEST_KEY = '__slug_monitor_latest';
+  function rememberLatest(names) {
+    const latest = names.find(n => /^GPT-\d/i.test(n));
+    if (latest && latest !== lsGet(LATEST_KEY, null)) { lsSet(LATEST_KEY, latest); DBG('latest model is', latest); }
   }
 
   // Is the picker on the target right now? modelOk / effOk: true, false or null (cannot judge).
@@ -201,9 +190,9 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
     const labelVer = (label.match(/\b\d+(?:\.\d+)?\b/) || [])[0] || null;
     let modelOk;
     if (labelVer) modelOk = ver ? labelVer === ver : false;   // label shows "5.6 Extra High" for a picked model
-    else {                                                    // no version in the label = the default ("Последняя")
-      const def = defaultModelSlug();
-      modelOk = ver ? (def ? slugMatchesName(def, target) : null) : true;
+    else {                                                    // no version in the label = "Последняя" (Latest)
+      const latest = lsGet(LATEST_KEY, null);
+      modelOk = ver ? (latest ? latest === target : null) : true;
     }
     const maxEff = lsGet(MAXEFF_KEY, null);
     const effOk = maxEff && eff ? eff === maxEff : null;
@@ -384,6 +373,7 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
     }
     const names = uniq(menuRadios(o.menu).map(r => r.name));
     DBG('chooser models:', names);
+    rememberLatest(names);
     closeMenu();
     await sleep(200);
     const el = ensureBanner();
@@ -669,6 +659,7 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
     let radios = menuRadios(o.menu);
     const names = radios.map(r => r.name);
     DBG('picker models:', names);
+    rememberLatest(names);
     const idx = matchTargetIdx(names, target);
     if (idx < 0) { closeMenu(); return { ok: false, reason: 'model-not-found', available: names }; }
     const name = names[idx];
@@ -791,7 +782,7 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
     }
   }
 
-  window.__slugMonState = () => ({ version: VERSION, target: getTarget(), maxEffort: lsGet(MAXEFF_KEY, null), picker: pickerState(), defaultModel: defaultModelSlug(), active: activeTracker && Object.assign({}, activeTracker) });
+  window.__slugMonState = () => ({ version: VERSION, target: getTarget(), maxEffort: lsGet(MAXEFF_KEY, null), picker: pickerState(), latest: lsGet(LATEST_KEY, null), active: activeTracker && Object.assign({}, activeTracker) });
 
   // ===== BOOTSTRAP =====
   function init() {
