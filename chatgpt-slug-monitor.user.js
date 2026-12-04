@@ -3,10 +3,10 @@
 // @name:ru         Монитор подмены модели ChatGPT + Локер
 // @name:zh         ChatGPT 模型替换监控 + 锁定
 // @namespace       https://github.com/igorsaevets/chatgpt-slug-monitor
-// @version         0.5.3
-// @description     Detects ChatGPT model_slug substitution per message. Compact translucent brain-icon banner + Ctrl+Alt+M hotkey to apply the GPT-5.6 / High / Web search preset. Rolling log of last 50 replies with one-click copy to clipboard.
-// @description:ru  Показывает реальный model_slug после каждого ответа ChatGPT. Компактный полупрозрачный баннер с иконкой-мозгом + хоткей Ctrl+Alt+M для фиксации пресета GPT-5.6 / Очень высокий / Поиск в сети. История последних 50 ответов + копирование в буфер одним кликом.
-// @description:zh  在每次发送后显示 ChatGPT 实际使用的 model_slug，检测模型替换。紧凑半透明大脑图标横幅 + Ctrl+Alt+M 热键一键锁定 GPT-5.6 / 高推理 / 网络搜索预设。最近 50 条回复的历史记录，一键复制到剪贴板。
+// @version         0.5.4
+// @description     Detects ChatGPT model_slug substitution per message. Compact translucent brain-icon banner + Ctrl+Alt+M hotkey to apply the preset (target model / max effort / Web search). Picks max effort automatically (High on standard plans, Extra high on Business). Target model is user-configurable from the picker. Rolling log of last 50 replies with one-click copy to clipboard.
+// @description:ru  Показывает реальный model_slug после каждого ответа ChatGPT. Компактный полупрозрачный баннер с иконкой-мозгом + хоткей Ctrl+Alt+M для фиксации пресета (выбранная модель / максимум усилия / Поиск в сети). Усилие берётся на максимум автоматически (High на обычных тарифах, Extra high на Business). Выбор целевой модели — через ⚙️, список читается из пикера твоего аккаунта. История последних 50 ответов + копирование в буфер одним кликом.
+// @description:zh  在每次发送后显示 ChatGPT 实际使用的 model_slug，检测模型替换。紧凑半透明大脑图标横幅 + Ctrl+Alt+M 热键一键锁定预设 (目标模型 / 最高推理 / 网络搜索)。推理强度自动取最大值 (标准套餐 High，Business Extra high)。通过 ⚙️ 可从账户选择器读取并选择目标模型。最近 50 条回复的历史记录，一键复制到剪贴板。
 // @author          Igor Saevets
 // @homepageURL     https://github.com/igorsaevets/chatgpt-slug-monitor
 // @supportURL      https://github.com/igorsaevets/chatgpt-slug-monitor/issues
@@ -21,6 +21,24 @@
 
 /*
 Changelog (English, newest first):
+
+v0.5.4 (2026-12-04)
+  Added:
+    - User-configurable TARGET MODEL via new ⚙️ button in the banner.
+      One click opens ChatGPT's own model picker, reads every radio text
+      (exactly what you see in the UI: "GPT-5.6 Thinking", "GPT-6.2 Thinking",
+      "GPT-6.2 Astra", etc.), closes the picker, and shows them as a small
+      list inside the banner. Pick one — it is saved under
+      localStorage["__slug_monitor_target"] and used by the preset and
+      hotkey from now on. Survives tab reload.
+    - Fallback: if nothing was ever picked, target defaults to "GPT-5.6"
+      (same behaviour as v0.5.2+).
+    - Matching is exact-first (txt === target), then substring
+      (txt.includes(target)), so a saved "GPT-5.6" still matches
+      "GPT-5.6 Thinking" if the wording in the picker changes slightly.
+    - Max effort is taken from the slider's aria-valuemax — automatically
+      "High" (3) on standard ChatGPT and "Extra high" (4+) on Business /
+      Enterprise, no code change needed when changing plans.
 
 v0.5.3 (2026-12-04)
   Added:
@@ -107,9 +125,32 @@ v0.3 (previous baseline)
 
 (function () {
   'use strict';
-  const VERSION = 'v0.5.3';
+  const VERSION = 'v0.5.4';
   const DBG = (...a) => console.log('[slug-mon]', ...a);
   DBG('loaded', VERSION, 'on', location.href);
+
+  // ===== TARGET MODEL (user-configurable, persisted) =====
+  const TARGET_KEY = '__slug_monitor_target';
+  const TARGET_DEFAULT = 'GPT-5.6';
+  function getTarget() {
+    try { return localStorage.getItem(TARGET_KEY) || TARGET_DEFAULT; }
+    catch { return TARGET_DEFAULT; }
+  }
+  function setTarget(name) {
+    try { localStorage.setItem(TARGET_KEY, name); DBG('target set to:', name); }
+    catch (e) { DBG('target save err', e); }
+  }
+  function matchTarget(radioTexts) {
+    const target = getTarget();
+    const exact = radioTexts.indexOf(target);
+    if (exact !== -1) return exact;
+    for (let i = 0; i < radioTexts.length; i++) {
+      if (radioTexts[i].includes(target)) return i;
+    }
+    return -1;
+  }
+  window.__slugMonTarget = getTarget;
+  window.__slugMonSetTarget = setTarget;
 
   // ===== ROLLING LOG =====
   const LOG_KEY = '__slug_monitor_log';
@@ -210,23 +251,41 @@ v0.3 (previous baseline)
         }
       }
       #${BANNER_ID} button.sm-apply,
-      #${BANNER_ID} button.sm-copy {
+      #${BANNER_ID} button.sm-copy,
+      #${BANNER_ID} button.sm-settings {
         all: unset; cursor: pointer; padding: 3px 5px;
         display: inline-flex; align-items: center; justify-content: center;
         border-radius: 6px; background: transparent; transition: background .15s, opacity .15s;
         flex: 0 0 auto; user-select: none;
         color: inherit;
       }
-      #${BANNER_ID} button.sm-copy { font-size: 12px; opacity: 0.55; }
+      #${BANNER_ID} button.sm-copy,
+      #${BANNER_ID} button.sm-settings { font-size: 12px; opacity: 0.55; }
       #${BANNER_ID} button.sm-apply:hover,
-      #${BANNER_ID} button.sm-copy:hover { background: rgba(255,255,255,.12); opacity: 1; }
+      #${BANNER_ID} button.sm-copy:hover,
+      #${BANNER_ID} button.sm-settings:hover { background: rgba(255,255,255,.12); opacity: 1; }
       html[data-theme="light"] #${BANNER_ID} button.sm-apply:hover,
       html.light #${BANNER_ID} button.sm-apply:hover,
       html[data-theme="light"] #${BANNER_ID} button.sm-copy:hover,
-      html.light #${BANNER_ID} button.sm-copy:hover { background: rgba(0,0,0,.08); }
+      html.light #${BANNER_ID} button.sm-copy:hover,
+      html[data-theme="light"] #${BANNER_ID} button.sm-settings:hover,
+      html.light #${BANNER_ID} button.sm-settings:hover { background: rgba(0,0,0,.08); }
       #${BANNER_ID} button.sm-apply svg.sm-brain {
         display: block; width: 16px; height: 16px;
       }
+      #${BANNER_ID} button.sm-opt {
+        all: unset; cursor: pointer; padding: 3px 8px;
+        display: block; width: 100%; box-sizing: border-box;
+        text-align: left; font-size: 11px; margin: 2px 0;
+        border-radius: 4px; background: rgba(255,255,255,.06); color: inherit;
+        transition: background .15s;
+      }
+      #${BANNER_ID} button.sm-opt:hover { background: rgba(255,255,255,.18); }
+      #${BANNER_ID} button.sm-opt.sm-current { background: rgba(34,197,94,.30); }
+      html[data-theme="light"] #${BANNER_ID} button.sm-opt,
+      html.light #${BANNER_ID} button.sm-opt { background: rgba(0,0,0,.05); }
+      html[data-theme="light"] #${BANNER_ID} button.sm-opt:hover,
+      html.light #${BANNER_ID} button.sm-opt:hover { background: rgba(0,0,0,.12); }
       /* Content: hidden collapsed, shown on hover or [data-expanded="true"] */
       #${BANNER_ID} .sm-content {
         display: none; flex: 1 1 auto;
@@ -261,13 +320,14 @@ v0.3 (previous baseline)
     el.id = BANNER_ID;
     el.setAttribute('data-expanded', 'false');
     el.innerHTML =
-      '<button class="sm-apply" type="button" title="Apply 5.6 / High / Web search (Ctrl+Alt+M)">' +
+      '<button class="sm-apply" type="button" title="Apply preset (Ctrl+Alt+M)">' +
       BRAIN_SVG +
       '</button>' +
       '<button class="sm-copy" type="button" title="Copy log to clipboard">📋</button>' +
+      '<button class="sm-settings" type="button" title="Pick target model">⚙️</button>' +
       '<div class="sm-content">' +
         '<div class="sm-head">Slug Monitor ' + VERSION + '</div>' +
-        '<div class="sm-text">Click brain or Ctrl+Alt+M · 📋 copies log</div>' +
+        '<div class="sm-text">Target: ' + getTarget() + '\nCtrl+Alt+M · 📋 log · ⚙️ pick model</div>' +
       '</div>';
     document.body.appendChild(el);
     el.querySelector('.sm-apply').addEventListener('click', e => {
@@ -283,7 +343,60 @@ v0.3 (previous baseline)
         status(['📋 Clipboard err: ' + r.err, 'Use F12 → __slugMonLog()'], 'err');
       }
     });
+    el.querySelector('.sm-settings').addEventListener('click', async e => {
+      e.stopPropagation(); e.preventDefault();
+      await openModelChooser();
+    });
     return el;
+  }
+
+  // ===== MODEL CHOOSER (⚙️) =====
+  async function openModelChooser() {
+    status(['⚙️ Reading models from picker...'], 'wait');
+    const picker = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Выбрать модель ChatGPT' || b.getAttribute('aria-label') === 'Select ChatGPT model');
+    if (!picker) {
+      status(['⚙️ No picker on this page', 'Open a chat first'], 'err');
+      return;
+    }
+    fireFullClick(picker);
+    await sleep(500);
+    if (picker.getAttribute('aria-expanded') !== 'true') {
+      status(['⚙️ Picker did not open'], 'err');
+      return;
+    }
+    const allRadios = [...document.querySelectorAll('[role="menuitemradio"]')];
+    const radioTexts = allRadios.map(r => (r.textContent || '').trim()).filter(t => t);
+    DBG('chooser models:', radioTexts);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
+    await sleep(200);
+
+    const el = ensureBanner();
+    if (!el) return;
+    const current = getTarget();
+    const headHtml = '<div class="sm-head">Pick target (' + radioTexts.length + ')</div>';
+    const optsHtml = radioTexts.map(n => {
+      const isCur = n === current || n.includes(current) || current.includes(n);
+      const safe = n.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      return '<button class="sm-opt' + (isCur ? ' sm-current' : '') + '" type="button" data-name="' + safe + '">' + safe + '</button>';
+    }).join('');
+    const content = el.querySelector('.sm-content');
+    content.innerHTML = headHtml + '<div class="sm-text">' + optsHtml + '</div>';
+    el.setAttribute('data-state', '');
+    el.setAttribute('data-expanded', 'true');
+    clearTimeout(collapseTimer);
+    [...content.querySelectorAll('.sm-opt')].forEach(btn => {
+      btn.addEventListener('click', ev => {
+        ev.stopPropagation(); ev.preventDefault();
+        const name = btn.getAttribute('data-name');
+        setTarget(name);
+        content.innerHTML =
+          '<div class="sm-head">Slug Monitor ' + VERSION + '</div>' +
+          '<div class="sm-text">Target: ' + name + '\n✓ saved · Ctrl+Alt+M to apply</div>';
+        el.setAttribute('data-state', 'ok');
+        clearTimeout(collapseTimer);
+        collapseTimer = setTimeout(() => el.setAttribute('data-expanded', 'false'), 3500);
+      });
+    });
   }
 
   let collapseTimer = null;
@@ -474,10 +587,11 @@ v0.3 (previous baseline)
     const radioTexts = allRadios.map(r => (r.textContent || '').trim());
     DBG('picker models:', radioTexts);
 
-    const radio = allRadios.find(e => PRESET.modelRegex.test((e.textContent || '').trim()));
-    DBG('radio', radio && 'found text="' + (radio.textContent || '').trim() + '" checked=' + radio.getAttribute('aria-checked'));
+    const idx = matchTarget(radioTexts);
+    const radio = idx >= 0 ? allRadios[idx] : null;
+    DBG('radio for target "' + getTarget() + '":', radio && 'found text="' + radioTexts[idx] + '" checked=' + radio.getAttribute('aria-checked'));
     if (!radio) {
-      DBG('target model not in picker; looked for', PRESET.modelRegex, 'available:', radioTexts);
+      DBG('target "' + getTarget() + '" not in picker; available:', radioTexts);
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
       return 'model-not-found:' + radioTexts.slice(0, 3).join(' | ');
     }

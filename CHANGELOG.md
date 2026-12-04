@@ -3,6 +3,27 @@
 All notable changes to this project follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.4] – 2026-12-04
+
+### Added
+- **User-configurable target model** via a new **⚙️ button** in the banner.
+  One click opens ChatGPT's own model picker, reads every radio text
+  (exactly what you see in the UI: `GPT-5.6 Thinking`, `GPT-6.2 Thinking`,
+  `GPT-6.2 Astra`, etc.), closes the picker, and shows the list inside the
+  banner. Clicking a row saves it as the target under
+  `localStorage["__slug_monitor_target"]`. The preset and the `Ctrl+Alt+M`
+  hotkey use it from now on; survives tab reload.
+- **Fallback:** if nothing was ever picked, target defaults to `GPT-5.6`.
+- **Matching** is exact-first (`txt === target`), then substring
+  (`txt.includes(target)`), so a saved short name like `GPT-5.6` still
+  matches `GPT-5.6 Thinking` if the wording in the picker changes slightly.
+- **Max effort** keeps coming from the slider's `aria-valuemax` — so it is
+  automatically **High** (3) on standard ChatGPT and **Extra high** (4+)
+  on Business / Enterprise plans. No code change needed when switching
+  workspaces.
+- F12 Console helpers: `__slugMonTarget()` (read current target),
+  `__slugMonSetTarget(name)` (set it).
+
 ## [0.5.3] – 2026-12-04
 
 ### Added
