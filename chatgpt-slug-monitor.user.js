@@ -3,10 +3,10 @@
 // @name:ru         Монитор подмены модели ChatGPT + Локер
 // @name:zh         ChatGPT 模型替换监控 + 锁定
 // @namespace       https://github.com/igorsaevets/chatgpt-slug-monitor
-// @version         0.5.2
-// @description     Detects ChatGPT model_slug substitution per message. Compact translucent brain-icon banner + Ctrl+Alt+M hotkey to apply the GPT-5.6 / High / Web search preset.
-// @description:ru  Показывает реальный model_slug после каждого ответа ChatGPT. Компактный полупрозрачный баннер с иконкой-мозгом + хоткей Ctrl+Alt+M для фиксации пресета GPT-5.6 / Очень высокий / Поиск в сети.
-// @description:zh  在每次发送后显示 ChatGPT 实际使用的 model_slug，检测模型替换。紧凑半透明大脑图标横幅 + Ctrl+Alt+M 热键一键锁定 GPT-5.6 / 高推理 / 网络搜索预设。
+// @version         0.5.3
+// @description     Detects ChatGPT model_slug substitution per message. Compact translucent brain-icon banner + Ctrl+Alt+M hotkey to apply the GPT-5.6 / High / Web search preset. Rolling log of last 50 replies with one-click copy to clipboard.
+// @description:ru  Показывает реальный model_slug после каждого ответа ChatGPT. Компактный полупрозрачный баннер с иконкой-мозгом + хоткей Ctrl+Alt+M для фиксации пресета GPT-5.6 / Очень высокий / Поиск в сети. История последних 50 ответов + копирование в буфер одним кликом.
+// @description:zh  在每次发送后显示 ChatGPT 实际使用的 model_slug，检测模型替换。紧凑半透明大脑图标横幅 + Ctrl+Alt+M 热键一键锁定 GPT-5.6 / 高推理 / 网络搜索预设。最近 50 条回复的历史记录，一键复制到剪贴板。
 // @author          Igor Saevets
 // @homepageURL     https://github.com/igorsaevets/chatgpt-slug-monitor
 // @supportURL      https://github.com/igorsaevets/chatgpt-slug-monitor/issues
@@ -21,6 +21,23 @@
 
 /*
 Changelog (English, newest first):
+
+v0.5.3 (2026-12-04)
+  Added:
+    - Rolling log of the last 50 replies, kept in localStorage under
+      "__slug_monitor_log". Every confirmed fresh assistant (isFresh)
+      pushes an entry: { t, convo, requested, actual, resolved, match,
+      project_default }. Survives tab reload; cleared only on explicit
+      request.
+    - Copy button (📋) next to the brain icon in the banner. One click
+      copies the entire log as pretty-printed JSON to the clipboard,
+      ready to paste into a report or chat.
+    - F12 Console helpers (callable from DevTools):
+        __slugMonLog()         // read log as JSON array
+        __slugMonLogCopy()     // copy log to clipboard, returns status
+        __slugMonLogClear()    // wipe the log
+    - Each saved entry also prints "[slug-mon] log + <slug> (N/50)" to
+      the console so you can see the log growing live.
 
 v0.5.2 (2026-12-04)
   Fixed:
@@ -90,9 +107,40 @@ v0.3 (previous baseline)
 
 (function () {
   'use strict';
-  const VERSION = 'v0.5.2';
+  const VERSION = 'v0.5.3';
   const DBG = (...a) => console.log('[slug-mon]', ...a);
   DBG('loaded', VERSION, 'on', location.href);
+
+  // ===== ROLLING LOG =====
+  const LOG_KEY = '__slug_monitor_log';
+  const LOG_MAX = 50;
+  function readLog() {
+    try { return JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); }
+    catch { return []; }
+  }
+  function pushLog(entry) {
+    try {
+      const log = readLog();
+      log.push(entry);
+      while (log.length > LOG_MAX) log.shift();
+      localStorage.setItem(LOG_KEY, JSON.stringify(log));
+      DBG('log +', entry.actual, '(' + log.length + '/' + LOG_MAX + ')');
+    } catch (e) { DBG('log save err', e); }
+  }
+  async function copyLogToClipboard() {
+    const log = readLog();
+    const text = JSON.stringify(log, null, 2);
+    try {
+      await navigator.clipboard.writeText(text);
+      return { ok: true, n: log.length };
+    } catch (e) {
+      DBG('clipboard err', e);
+      return { ok: false, err: e.message };
+    }
+  }
+  window.__slugMonLog = readLog;
+  window.__slugMonLogCopy = copyLogToClipboard;
+  window.__slugMonLogClear = () => { localStorage.removeItem(LOG_KEY); return 'cleared'; };
 
   const PRESET = {
     modelRegex: /GPT-5\.6/,
@@ -161,16 +209,21 @@ v0.3 (previous baseline)
           border-color: rgba(0,0,0,.06);
         }
       }
-      #${BANNER_ID} button.sm-apply {
+      #${BANNER_ID} button.sm-apply,
+      #${BANNER_ID} button.sm-copy {
         all: unset; cursor: pointer; padding: 3px 5px;
         display: inline-flex; align-items: center; justify-content: center;
-        border-radius: 6px; background: transparent; transition: background .15s;
+        border-radius: 6px; background: transparent; transition: background .15s, opacity .15s;
         flex: 0 0 auto; user-select: none;
         color: inherit;
       }
-      #${BANNER_ID} button.sm-apply:hover { background: rgba(255,255,255,.12); }
+      #${BANNER_ID} button.sm-copy { font-size: 12px; opacity: 0.55; }
+      #${BANNER_ID} button.sm-apply:hover,
+      #${BANNER_ID} button.sm-copy:hover { background: rgba(255,255,255,.12); opacity: 1; }
       html[data-theme="light"] #${BANNER_ID} button.sm-apply:hover,
-      html.light #${BANNER_ID} button.sm-apply:hover { background: rgba(0,0,0,.08); }
+      html.light #${BANNER_ID} button.sm-apply:hover,
+      html[data-theme="light"] #${BANNER_ID} button.sm-copy:hover,
+      html.light #${BANNER_ID} button.sm-copy:hover { background: rgba(0,0,0,.08); }
       #${BANNER_ID} button.sm-apply svg.sm-brain {
         display: block; width: 16px; height: 16px;
       }
@@ -211,14 +264,24 @@ v0.3 (previous baseline)
       '<button class="sm-apply" type="button" title="Apply 5.6 / High / Web search (Ctrl+Alt+M)">' +
       BRAIN_SVG +
       '</button>' +
+      '<button class="sm-copy" type="button" title="Copy log to clipboard">📋</button>' +
       '<div class="sm-content">' +
         '<div class="sm-head">Slug Monitor ' + VERSION + '</div>' +
-        '<div class="sm-text">Click brain icon or Ctrl+Alt+M</div>' +
+        '<div class="sm-text">Click brain or Ctrl+Alt+M · 📋 copies log</div>' +
       '</div>';
     document.body.appendChild(el);
     el.querySelector('.sm-apply').addEventListener('click', e => {
       e.stopPropagation(); e.preventDefault();
       applyPreset('button');
+    });
+    el.querySelector('.sm-copy').addEventListener('click', async e => {
+      e.stopPropagation(); e.preventDefault();
+      const r = await copyLogToClipboard();
+      if (r.ok) {
+        status(['📋 Copied ' + r.n + ' log entries', 'Paste into chat / report', 'F12 → __slugMonLog()'], 'ok');
+      } else {
+        status(['📋 Clipboard err: ' + r.err, 'Use F12 → __slugMonLog()'], 'err');
+      }
     });
     return el;
   }
@@ -350,6 +413,16 @@ v0.3 (previous baseline)
         ], 'wait');
         return;
       }
+
+      pushLog({
+        t: new Date().toISOString(),
+        convo: convoId,
+        requested: requested,
+        actual: actual,
+        resolved: resolved,
+        match: match,
+        project_default: projDefault,
+      });
 
       status([
         match ? '✓ Match' : '❌ SUBSTITUTED',

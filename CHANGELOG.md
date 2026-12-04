@@ -3,6 +3,34 @@
 All notable changes to this project follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.3] – 2026-12-04
+
+### Added
+- **Rolling log** of the last 50 replies, kept in `localStorage` under
+  `__slug_monitor_log`. Every confirmed fresh assistant pushes an entry
+  of the form:
+  ```json
+  { "t": "2026-12-04T10:52:11.321Z",
+    "convo": "abc123-...",
+    "requested": "gpt-5-6-thinking",
+    "actual": "gpt-6-2-thinking",
+    "resolved": "gpt-6-2-thinking",
+    "match": false,
+    "project_default": "gpt-6-2-thinking" }
+  ```
+  The log survives tab reload; it is cleared only on explicit request.
+- **Copy button (📋)** next to the brain icon in the banner. One click
+  copies the entire log as pretty-printed JSON to the clipboard, ready
+  to paste into a chat or a report.
+- **F12 Console helpers** (call from DevTools):
+  ```js
+  __slugMonLog()         // return the log as a JS array
+  __slugMonLogCopy()     // copy the log to clipboard, returns { ok, n }
+  __slugMonLogClear()    // wipe the log
+  ```
+- Each saved entry also prints `[slug-mon] log + <slug> (N/50)` to the
+  console, so you can watch the log grow in real time.
+
 ## [0.5.2] – 2026-12-04
 
 ### Fixed
