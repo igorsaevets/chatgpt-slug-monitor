@@ -3,10 +3,10 @@
 // @name:ru         Монитор подмены модели ChatGPT + Локер
 // @name:zh         ChatGPT 模型替换监控 + 锁定
 // @namespace       https://github.com/igorsaevets/chatgpt-slug-monitor
-// @version         0.5.0
-// @description     Detects ChatGPT model_slug substitution per message. Compact translucent brain-icon banner + Ctrl+Alt+M hotkey to apply the 5.6 / High / Web search preset.
-// @description:ru  Показывает реальный model_slug после каждого ответа ChatGPT. Компактный полупрозрачный баннер с иконкой-мозгом + хоткей Ctrl+Alt+M для фиксации пресета 5.6 / Очень высокий / Поиск в сети.
-// @description:zh  在每次发送后显示 ChatGPT 实际使用的 model_slug，检测模型替换。紧凑半透明大脑图标横幅 + Ctrl+Alt+M 热键一键锁定 5.6 / 高推理 / 网络搜索预设。
+// @version         0.5.1
+// @description     Detects ChatGPT model_slug substitution per message. Compact translucent brain-icon banner + Ctrl+Alt+M hotkey to apply the GPT-6.2 Thinking / High / Web search preset.
+// @description:ru  Показывает реальный model_slug после каждого ответа ChatGPT. Компактный полупрозрачный баннер с иконкой-мозгом + хоткей Ctrl+Alt+M для фиксации пресета GPT-6.2 Thinking / Очень высокий / Поиск в сети.
+// @description:zh  在每次发送后显示 ChatGPT 实际使用的 model_slug，检测模型替换。紧凑半透明大脑图标横幅 + Ctrl+Alt+M 热键一键锁定 GPT-6.2 Thinking / 高推理 / 网络搜索预设。
 // @author          Igor Saevets
 // @homepageURL     https://github.com/igorsaevets/chatgpt-slug-monitor
 // @supportURL      https://github.com/igorsaevets/chatgpt-slug-monitor/issues
@@ -21,6 +21,26 @@
 
 /*
 Changelog (English, newest first):
+
+v0.5.1 (2026-12-04)
+  Fixed:
+    - "⏳ No response" after 20 s even when the reply arrived: thinking models
+      (GPT-6.2 Thinking, GPT-6 Thinking) can take 60-120 s to finish. Poll
+      window raised to 30 tries × 3 s = 90 s, with live progress "(N/30, X.Xs)"
+      in the banner so you can see it is still working.
+    - "default: gpt-6-2-thinking" was body.default_model_slug — the chat's
+      DEFAULT model, not the model that answered. Renamed everywhere to
+      "Project default:" so the field reads as context, not as the result.
+  Changed:
+    - Stale-result fallback: if a fresh assistant message is not found within
+      90 s but an older one exists for this conversation, show its slug as
+      "⚠ Stale (last known)" instead of giving up blank.
+    - Diagnostic lines in the banner when nothing was found: mapping size,
+      message count, assistant count — so you see WHY it could not confirm.
+      Full mapping dumped to console as [slug-mon] no asst.
+    - Preset modelRegex updated for the GPT-6.2 era (released 2026-11-17):
+      matches "GPT-6.2 Thinking", "GPT-6 Thinking", "GPT-5.6 Thinking",
+      "GPT-6.2", "GPT-5.6" — picks whichever is in your account's picker.
 
 v0.5.0 (2026-12-03)
   Added:
@@ -55,12 +75,12 @@ v0.3 (previous baseline)
 
 (function () {
   'use strict';
-  const VERSION = 'v0.5.0';
+  const VERSION = 'v0.5.1';
   const DBG = (...a) => console.log('[slug-mon]', ...a);
   DBG('loaded', VERSION, 'on', location.href);
 
   const PRESET = {
-    modelRegex: /GPT-5\.6/,
+    modelRegex: /GPT-6\.2 Thinking|GPT-6 Thinking|GPT-5\.6 Thinking|GPT-6\.2|GPT-5\.6/,
     sliderTarget: 'max',
     webSearch: true,
   };
@@ -238,10 +258,14 @@ v0.3 (previous baseline)
     return m ? m[1] : null;
   }
 
+  const MAX_POLLS = 30;
+  const POLL_INTERVAL_MS = 3000;
+
   async function pollActual(tries) {
     const convoId = convoIdFromUrl();
     if (!convoId) {
       if (tries < 5) return setTimeout(() => pollActual(tries + 1), 1500);
+      status(['no convo id in url', 'open a chat first'], 'err');
       return;
     }
     try {
@@ -255,30 +279,72 @@ v0.3 (previous baseline)
       });
       if (!r.ok) throw new Error('backend ' + r.status);
       const body = await r.json();
-      const asst = Object.values(body.mapping)
-        .map(n => n.message)
-        .filter(m => m && m.author && m.author.role === 'assistant' && m.create_time >= (lastSend.at / 1000 - 2))
-        .sort((a, b) => (a.create_time || 0) - (b.create_time || 0))[0];
       const projDefault = body.default_model_slug || '?';
+      const allMessages = Object.values(body.mapping || {})
+        .map(n => n.message)
+        .filter(m => m && m.author);
+      const assistants = allMessages
+        .filter(m => m.author && m.author.role === 'assistant' && m.create_time)
+        .sort((a, b) => (a.create_time || 0) - (b.create_time || 0));
+      const windowFloorSec = lastSend.at / 1000 - 2;
+      const fresh = assistants.filter(m => m.create_time >= windowFloorSec);
+      const asst = fresh[fresh.length - 1] || assistants[assistants.length - 1];
+      const elapsedSec = Math.round(((Date.now() - lastSend.at) / 1000) * 10) / 10;
+
       if (!asst) {
-        if (tries < 10) return setTimeout(() => pollActual(tries + 1), 2000);
-        status(['⏳ No response', 'default: ' + projDefault], 'wait');
+        if (tries < MAX_POLLS) {
+          status([
+            '⏳ Waiting response (' + (tries + 1) + '/' + MAX_POLLS + ', ' + elapsedSec + 's)',
+            'messages: ' + allMessages.length + ' · asst: ' + assistants.length,
+            'Project default: ' + projDefault,
+          ], 'wait');
+          return setTimeout(() => pollActual(tries + 1), POLL_INTERVAL_MS);
+        }
+        DBG('no asst after', tries, 'polls; mapping=', body.mapping);
+        status([
+          '⏳ No assistant message found',
+          'after ' + tries + ' polls / ' + elapsedSec + 's',
+          'mapping: ' + Object.keys(body.mapping || {}).length + ' · msgs: ' + allMessages.length,
+          'Project default: ' + projDefault,
+          'F12 → [slug-mon] for details',
+        ], 'err');
         return;
       }
+
       const actual = (asst.metadata && asst.metadata.model_slug) || '?';
       const resolved = (asst.metadata && asst.metadata.resolved_model_slug) || actual;
       const requested = lastSend.model || '?';
       const match = actual === requested;
-      DBG('actual', actual, 'resolved', resolved, 'match', match);
+      const isFresh = fresh.length > 0;
+      DBG('actual', actual, 'resolved', resolved, 'match', match, 'fresh', isFresh, 'elapsed', elapsedSec + 's');
+
+      if (!isFresh) {
+        if (tries < MAX_POLLS) {
+          status([
+            '⏳ Waiting response (' + (tries + 1) + '/' + MAX_POLLS + ', ' + elapsedSec + 's)',
+            'last known: ' + actual,
+            'Project default: ' + projDefault,
+          ], 'wait');
+          return setTimeout(() => pollActual(tries + 1), POLL_INTERVAL_MS);
+        }
+        status([
+          '⚠ Stale (last known)',
+          'Requested: ' + requested,
+          'Last Actual: ' + actual + (resolved !== actual ? ' (res: ' + resolved + ')' : ''),
+          'Project default: ' + projDefault,
+        ], 'wait');
+        return;
+      }
+
       status([
         match ? '✓ Match' : '❌ SUBSTITUTED',
         'Requested: ' + requested,
         'Actual: ' + actual + (resolved !== actual ? ' (res: ' + resolved + ')' : ''),
-        'default: ' + projDefault,
+        'Project default: ' + projDefault,
       ], match ? 'ok' : 'err');
     } catch (e) {
       DBG('poll err', e);
-      status(['check err: ' + e.message], 'err');
+      status(['poll err: ' + e.message, 'F12 → [slug-mon]'], 'err');
     }
   }
 

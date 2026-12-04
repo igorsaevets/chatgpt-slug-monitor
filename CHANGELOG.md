@@ -3,6 +3,32 @@
 All notable changes to this project follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] – 2026-12-04
+
+### Fixed
+- `⏳ No response` banner after 20 s even when the reply did arrive.
+  Thinking models (GPT-6.2 Thinking, released 2026-11-17) can take
+  60-120 s to finish, so the old 10 × 2 s = 20 s window was too short.
+  Poll window raised to 30 × 3 s = **90 s**, with a live progress
+  counter `(N/30, X.Xs)` in the banner so you can see it is still
+  working, not stalled.
+- `default: gpt-6-2-thinking` was `body.default_model_slug` — the
+  chat's **default** model, not the model that answered. Renamed to
+  **Project default:** everywhere so the field no longer looks like
+  the result line.
+
+### Changed
+- Stale-result fallback: if no fresh assistant appears within 90 s but
+  an older one exists for this conversation, the banner shows it as
+  `⚠ Stale (last known)` with its slug, instead of giving up blank.
+- Diagnostic lines when nothing was found: mapping size, message
+  count, assistant count — so you can see WHY the check could not
+  confirm. Full mapping is dumped to console as `[slug-mon] no asst`.
+- `PRESET.modelRegex` updated for the GPT-6.2 era: matches
+  `GPT-6.2 Thinking` / `GPT-6 Thinking` / `GPT-5.6 Thinking` /
+  `GPT-6.2` / `GPT-5.6`, so the preset still works whichever name
+  your account's picker shows.
+
 ## [0.5.0] – 2026-12-03
 
 ### Added
