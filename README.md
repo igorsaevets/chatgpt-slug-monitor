@@ -4,7 +4,7 @@
 > real `model_slug` after every reply. One click or `Ctrl+Alt+M` restores your
 > preset (5.6 / High / Web search).
 
-[![Version](https://img.shields.io/badge/version-0.5.6-blue)](https://github.com/igorsaevets/chatgpt-slug-monitor/releases)
+[![Version](https://img.shields.io/badge/version-0.5.7-blue)](https://github.com/igorsaevets/chatgpt-slug-monitor/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/Tampermonkey-ready-00485b)](https://www.tampermonkey.net/)
 
@@ -38,7 +38,7 @@ Three concrete pain points:
 
 ## The solution
 
-A single userscript (~16 KB, no dependencies) that does two things:
+A single userscript (~40 KB, no dependencies) that does two things:
 
 **1. Shows the truth.**
 After every send, the script reads ChatGPT's own backend response and tells you:
@@ -127,26 +127,28 @@ Then follow the same install URL as above.
 1. **`document-start` boot.** The script registers on `window.keydown` with
    `{capture: true}` **before** any ChatGPT script runs, so the hotkey beats
    ChatGPT's own handlers.
-2. **Fetch hook.** Wraps `window.fetch`. When the browser POSTs
-   `/backend-api/f/conversation/prepare` with a `body.model`, the script
-   records what was requested.
-3. **Backend poll.** 2.5 s after send, it fetches
-   `/backend-api/conversation/<convoId>` with the user's session token
-   (same credentials the page uses), finds the newest assistant message, and
-   reads `metadata.model_slug` / `resolved_model_slug`.
+2. **Fetch hook.** Wraps `window.fetch`. When the browser POSTs the real
+   send, `/backend-api/f/conversation`, the script records `model`,
+   `thinking_effort` and the new message id. (`/f/conversation/prepare` is a
+   pre-warm ChatGPT fires on every composer change; it is ignored.)
+3. **Answer check.** When the reply stream ends, it fetches
+   `/backend-api/conversation/<convoId>` once with the user's session token
+   (same credentials the page uses) and reads `metadata.model_slug` /
+   `thinking_effort` of the assistant messages below that message id.
 4. **Compare.** Match → dashed green outline. Mismatch → red fill + both slugs.
 5. **Preset.** The preset function clicks the picker, picks the model radio by
    text, keyboard-arrows the effort slider to `aria-valuemax`, closes the
    picker, and clicks the "Web search" chip.
 
-No remote calls, no third-party domains, no storage beyond in-memory state.
+No remote calls, no third-party domains: only ChatGPT's own endpoints.
 
 ## Privacy
 
 - No telemetry, no analytics, no external hosts contacted.
-- No local storage, no cookies read/written by the script.
-- All state is in-memory for the lifetime of the page.
-- Source is MIT-licensed; audit the ~380 lines yourself.
+- No cookies read or written. `localStorage` keeps only the target model,
+  the learned max effort and latest model name, and the log of the last 50
+  sends (`__slug_monitor_*` keys); `__slugMonLogClear()` wipes the log.
+- Source is MIT-licensed; audit the ~800 lines yourself.
 
 ## Compatibility
 

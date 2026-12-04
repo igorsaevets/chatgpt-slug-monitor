@@ -4,7 +4,7 @@
 > `model_slug`. Один клик или `Ctrl+Alt+M` возвращает ваш пресет
 > (5.6 / Очень высокий / Поиск в сети).
 
-[![Версия](https://img.shields.io/badge/version-0.5.6-blue)](https://github.com/igorsaevets/chatgpt-slug-monitor/releases)
+[![Версия](https://img.shields.io/badge/version-0.5.7-blue)](https://github.com/igorsaevets/chatgpt-slug-monitor/releases)
 [![Лицензия](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/Tampermonkey-готов-00485b)](https://www.tampermonkey.net/)
 
@@ -38,7 +38,7 @@
 
 ## Решение
 
-Один userscript (~16 КБ, без зависимостей), который делает две вещи:
+Один userscript (~40 КБ, без зависимостей), который делает две вещи:
 
 **1. Показывает правду.**
 После каждого send скрипт читает ответ бэкенда ChatGPT и говорит:
@@ -128,27 +128,30 @@
    `{capture: true}` **до** любого скрипта ChatGPT, поэтому хоткей опережает
    обработчики ChatGPT.
 2. **Хук на fetch.** Оборачивает `window.fetch`. Когда браузер POST'ит
-   `/backend-api/f/conversation/prepare` с `body.model`, скрипт запоминает,
-   что было запрошено.
-3. **Опрос бэкенда.** Через 2.5 секунды после send скрипт идёт на
+   настоящую отправку, `/backend-api/f/conversation`, скрипт запоминает
+   `model`, `thinking_effort` и id нового сообщения. (`/f/conversation/prepare`
+   — это «прогрев», который ChatGPT шлёт при любом изменении поля ввода; он
+   игнорируется.)
+3. **Проверка ответа.** Когда поток ответа закончился, скрипт один раз идёт на
    `/backend-api/conversation/<convoId>` с session-токеном пользователя
-   (те же credentials, что у страницы), находит последнее assistant-сообщение
-   и читает `metadata.model_slug` / `resolved_model_slug`.
+   (те же credentials, что у страницы) и читает `metadata.model_slug` /
+   `thinking_effort` сообщений ассистента под этим id.
 4. **Сверка.** Совпало → зелёная пунктирная обводка. Не совпало → красная
    заливка + оба slug'а.
 5. **Пресет.** Функция пресета кликает по пикеру, выбирает радио модели по
    тексту, стрелками двигает слайдер effort до `aria-valuemax`, закрывает
    пикер, кликает chip «Поиск в сети».
 
-Никаких внешних соединений, сторонних доменов и хранилищ — всё в памяти
-вкладки.
+Никаких внешних соединений и сторонних доменов — только эндпоинты самого
+ChatGPT.
 
 ## Приватность
 
 - Нет телеметрии, аналитики, внешних хостов.
-- Нет записи в localStorage / cookies.
-- Всё состояние — в памяти страницы, живёт до F5.
-- Исходник под MIT, аудит ~380 строк занимает 5 минут.
+- Cookies не читаются и не пишутся. В `localStorage` хранятся только целевая
+  модель, выученные максимум усилия и имя последней модели и лог последних 50
+  отправок (ключи `__slug_monitor_*`); `__slugMonLogClear()` стирает лог.
+- Исходник под MIT, аудит ~800 строк.
 
 ## Совместимость
 

@@ -3,6 +3,43 @@
 All notable changes to this project follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.7] – 2026-12-04
+
+### Fixed
+- **"Requested" showed the wrong model and the log stayed empty.** The script
+  treated `POST /backend-api/f/conversation/prepare` as a send. ChatGPT fires
+  `prepare` on every composer change (preset, Web search toggle) and again
+  ~3 s after each real send to pre-warm the next turn, so "requested" was
+  whatever the composer held at that moment and the polls ran against the
+  wrong time window. The real send is `POST /backend-api/f/conversation`;
+  v0.5.7 reads `model` / `thinking_effort` from it.
+- **"Actual" is read for this exact message.** The request's
+  `messages[0].id` is the user message id in the conversation mapping. When
+  the reply stream ends the script fetches the conversation once and reads
+  `model_slug` / `thinking_effort` of the assistant messages below that id:
+  no time windows, no 15-minute polling, one or two requests per send.
+- **Preset left the effort at Medium in some chats.** It moved the first
+  `[role=slider]` of the page, and answers with interactive widgets carry
+  sliders of their own (seen: two widget sliders at 80/80 and 15/100). The
+  effort slider is now taken from the picker's own menu (`aria-controls`),
+  set with `End`, and the result is verified (radio checked, slider at max,
+  `data-selected-reasoning-effort`).
+- **Saved target name** carried the radio subtitle
+  (`GPT-5.6Будет недоступна с 23 декабря`); it is cleaned and migrated.
+- **Workspace header:** the account id is `session.account.id`; the old path
+  never sent `ChatGPT-Account-Id`.
+
+### Added
+- **Send-time check:** the banner turns amber right after a send that went
+  out with a model or effort other than the target
+  (`⚠ model gpt-6-2-thinking is not GPT-5.6; effort default is not max`).
+- **Picker reset warning:** ChatGPT resets the picker to "Последняя"
+  (Latest) / Medium on every new chat and reload; the banner turns amber
+  before you send.
+- Every send is logged, also unconfirmed ones, with requested and actual
+  effort, the picker label at send time and `on_target`.
+- Amber `warn` state; `__slugMonState()` console helper.
+
 ## [0.5.6] – 2026-12-04
 
 ### Changed

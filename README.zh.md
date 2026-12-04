@@ -3,7 +3,7 @@
 > 识别 ChatGPT 静默降级：每条回复后显示实际使用的 `model_slug`。
 > 一键或 `Ctrl+Alt+M` 恢复预设（5.6 / 高推理 / 网络搜索）。
 
-[![版本](https://img.shields.io/badge/version-0.5.6-blue)](https://github.com/igorsaevets/chatgpt-slug-monitor/releases)
+[![版本](https://img.shields.io/badge/version-0.5.7-blue)](https://github.com/igorsaevets/chatgpt-slug-monitor/releases)
 [![许可证](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/Tampermonkey-就绪-00485b)](https://www.tampermonkey.net/)
 
@@ -34,7 +34,7 @@
 
 ## 解决方案
 
-一个用户脚本（约 16 KB，无依赖），做两件事：
+一个用户脚本（约 40 KB，无依赖），做两件事：
 
 **1. 显示真相。**
 每次发送后，脚本读取 ChatGPT 自己的后端响应，告诉您：
@@ -121,25 +121,26 @@ Yandex 没有"允许用户脚本"开关，所以常规 Tampermonkey MV3 安装�
 1. **`document-start` 启动。** 脚本在**任何 ChatGPT 脚本运行之前**
    使用 `{capture: true}` 在 `window.keydown` 上注册，让热键抢在
    ChatGPT 自己的处理器之前触发。
-2. **Fetch 钩子。** 包装 `window.fetch`。当浏览器 POST 请求
-   `/backend-api/f/conversation/prepare` 并带有 `body.model` 时，脚本记录
-   请求的内容。
-3. **后端轮询。** 发送 2.5 秒后，使用用户的会话 token 请求
+2. **Fetch 钩子。** 包装 `window.fetch`。当浏览器 POST 真正的发送请求
+   `/backend-api/f/conversation` 时，脚本记录 `model`、`thinking_effort`
+   和新消息的 id。（`/f/conversation/prepare` 是 ChatGPT 在输入框每次变化时
+   发出的预热请求，会被忽略。）
+3. **回答检查。** 回复流结束后，使用用户的会话 token 请求一次
    `/backend-api/conversation/<convoId>`（与页面相同的 credentials），
-   找到最新的 assistant 消息，读取 `metadata.model_slug` /
-   `resolved_model_slug`。
+   读取该消息 id 之下的 assistant 消息的 `metadata.model_slug` /
+   `thinking_effort`。
 4. **比较。** 匹配 → 绿色虚线轮廓。不匹配 → 红色填充 + 两个 slug。
 5. **预设。** 预设函数点击选择器、按文本选择模型单选框、用键盘箭头
    将效力滑块移到 `aria-valuemax`、关闭选择器、点击"网络搜索"芯片。
 
-没有远程调用、第三方域名、持久存储 —— 所有状态都在页面内存中。
+没有远程调用和第三方域名 —— 只访问 ChatGPT 自己的接口。
 
 ## 隐私
 
 - 无遥测、无分析、无外部主机连接。
-- 不读写 localStorage / cookies。
-- 所有状态都在页面内存中，F5 刷新后消失。
-- 源码 MIT 许可，审计约 380 行代码 5 分钟即可完成。
+- 不读写 cookies。`localStorage` 只保存目标模型、学到的最高推理强度和最新模型名，
+  以及最近 50 次发送的日志（`__slug_monitor_*` 键）；`__slugMonLogClear()` 清除日志。
+- 源码 MIT 许可，约 800 行，可自行审计。
 
 ## 兼容性
 
