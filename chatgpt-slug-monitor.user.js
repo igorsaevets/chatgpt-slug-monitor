@@ -3,10 +3,10 @@
 // @name:ru         Монитор подмены модели ChatGPT + Локер
 // @name:zh         ChatGPT 模型替换监控 + 锁定
 // @namespace       https://github.com/igorsaevets/chatgpt-slug-monitor
-// @version         0.5.1
-// @description     Detects ChatGPT model_slug substitution per message. Compact translucent brain-icon banner + Ctrl+Alt+M hotkey to apply the GPT-6.2 Thinking / High / Web search preset.
-// @description:ru  Показывает реальный model_slug после каждого ответа ChatGPT. Компактный полупрозрачный баннер с иконкой-мозгом + хоткей Ctrl+Alt+M для фиксации пресета GPT-6.2 Thinking / Очень высокий / Поиск в сети.
-// @description:zh  在每次发送后显示 ChatGPT 实际使用的 model_slug，检测模型替换。紧凑半透明大脑图标横幅 + Ctrl+Alt+M 热键一键锁定 GPT-6.2 Thinking / 高推理 / 网络搜索预设。
+// @version         0.5.2
+// @description     Detects ChatGPT model_slug substitution per message. Compact translucent brain-icon banner + Ctrl+Alt+M hotkey to apply the GPT-5.6 / High / Web search preset.
+// @description:ru  Показывает реальный model_slug после каждого ответа ChatGPT. Компактный полупрозрачный баннер с иконкой-мозгом + хоткей Ctrl+Alt+M для фиксации пресета GPT-5.6 / Очень высокий / Поиск в сети.
+// @description:zh  在每次发送后显示 ChatGPT 实际使用的 model_slug，检测模型替换。紧凑半透明大脑图标横幅 + Ctrl+Alt+M 热键一键锁定 GPT-5.6 / 高推理 / 网络搜索预设。
 // @author          Igor Saevets
 // @homepageURL     https://github.com/igorsaevets/chatgpt-slug-monitor
 // @supportURL      https://github.com/igorsaevets/chatgpt-slug-monitor/issues
@@ -21,6 +21,21 @@
 
 /*
 Changelog (English, newest first):
+
+v0.5.2 (2026-12-04)
+  Fixed:
+    - Preset switched to GPT-6.2 instead of the requested GPT-5.6.
+      v0.5.1 modelRegex was an OR over 5 patterns, and findRadioByText
+      returned the FIRST matching radio in DOM order, where GPT-6.2
+      appears before GPT-5.6 in ChatGPT's picker. Reverted to the
+      strict /GPT-5\.6/ regex (same as v0.5.0): the preset now locks
+      GPT-5.6 only, as originally intended by the Model Lock feature.
+  Added:
+    - Diagnostic: on preset apply, all available model names in the
+      picker are listed in the F12 console under "[slug-mon] picker
+      models:". If the target (GPT-5.6) is not in the picker, the
+      banner shows "❌ Model not in picker" + the available list head
+      instead of silently skipping the radio click.
 
 v0.5.1 (2026-12-04)
   Fixed:
@@ -75,12 +90,12 @@ v0.3 (previous baseline)
 
 (function () {
   'use strict';
-  const VERSION = 'v0.5.1';
+  const VERSION = 'v0.5.2';
   const DBG = (...a) => console.log('[slug-mon]', ...a);
   DBG('loaded', VERSION, 'on', location.href);
 
   const PRESET = {
-    modelRegex: /GPT-6\.2 Thinking|GPT-6 Thinking|GPT-5\.6 Thinking|GPT-6\.2|GPT-5\.6/,
+    modelRegex: /GPT-5\.6/,
     sliderTarget: 'max',
     webSearch: true,
   };
@@ -382,9 +397,18 @@ v0.3 (previous baseline)
       return 'picker-not-open';
     }
 
-    const radio = findRadioByText(PRESET.modelRegex);
-    DBG('radio', radio && 'found checked=' + radio.getAttribute('aria-checked'));
-    if (radio && radio.getAttribute('aria-checked') !== 'true') {
+    const allRadios = [...document.querySelectorAll('[role="menuitemradio"]')];
+    const radioTexts = allRadios.map(r => (r.textContent || '').trim());
+    DBG('picker models:', radioTexts);
+
+    const radio = allRadios.find(e => PRESET.modelRegex.test((e.textContent || '').trim()));
+    DBG('radio', radio && 'found text="' + (radio.textContent || '').trim() + '" checked=' + radio.getAttribute('aria-checked'));
+    if (!radio) {
+      DBG('target model not in picker; looked for', PRESET.modelRegex, 'available:', radioTexts);
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
+      return 'model-not-found:' + radioTexts.slice(0, 3).join(' | ');
+    }
+    if (radio.getAttribute('aria-checked') !== 'true') {
       fireFullClick(radio);
       await sleep(400);
     }
@@ -464,11 +488,22 @@ v0.3 (previous baseline)
         return (t.startsWith('Поиск в сети') || t.startsWith('Web search')) && t.length < 50 && e.getBoundingClientRect().width > 0;
       });
       const ok = r1 === 'applied' || r1 === 'already';
-      status([
-        ok ? '✓ Applied' : '⚠ Partial: ' + r1,
-        'Picker: ' + (picker ? (picker.textContent || '').trim() : '?'),
-        'Search: ' + (chip ? 'ON' : 'OFF') + ' (' + r2 + ')',
-      ], ok ? 'ok' : 'err');
+      const modelMissing = typeof r1 === 'string' && r1.startsWith('model-not-found');
+      if (modelMissing) {
+        status([
+          '❌ Model not in picker',
+          'Target: GPT-5.6',
+          'Picker now: ' + (picker ? (picker.textContent || '').trim() : '?'),
+          'Available: ' + r1.slice('model-not-found:'.length),
+          'F12 → [slug-mon] picker models',
+        ], 'err');
+      } else {
+        status([
+          ok ? '✓ Applied' : '⚠ Partial: ' + r1,
+          'Picker: ' + (picker ? (picker.textContent || '').trim() : '?'),
+          'Search: ' + (chip ? 'ON' : 'OFF') + ' (' + r2 + ')',
+        ], ok ? 'ok' : 'err');
+      }
     } catch (err) {
       DBG('applyPreset err', err);
       status(['err: ' + err.message], 'err');

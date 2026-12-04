@@ -3,6 +3,25 @@
 All notable changes to this project follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] – 2026-12-04
+
+### Fixed
+- Preset switched to **GPT-6.2** instead of the requested **GPT-5.6**.
+  v0.5.1 broadened `PRESET.modelRegex` to an OR of five patterns
+  (`GPT-6.2 Thinking | GPT-6 Thinking | GPT-5.6 Thinking | GPT-6.2 | GPT-5.6`)
+  and `findRadioByText` returned the FIRST radio matching that OR in DOM
+  order. In ChatGPT's picker GPT-6.2 appears before GPT-5.6, so the preset
+  always landed on GPT-6.2. Reverted to the strict `/GPT-5\.6/` regex (same
+  as v0.5.0): the preset now locks GPT-5.6 only, as the Model Lock feature
+  was originally designed for.
+
+### Added
+- Diagnostic in the F12 console: every time the preset applies, all
+  available model names are logged under `[slug-mon] picker models:`,
+  and if the target model is not in the picker, the banner shows
+  `❌ Model not in picker` + the first 3 names available, instead of
+  silently skipping the radio click and reporting `✓ Applied`.
+
 ## [0.5.1] – 2026-12-04
 
 ### Fixed

@@ -4,7 +4,7 @@
 > `model_slug`. Один клик или `Ctrl+Alt+M` возвращает ваш пресет
 > (5.6 / Очень высокий / Поиск в сети).
 
-[![Версия](https://img.shields.io/badge/version-0.5.1-blue)](https://github.com/igorsaevets/chatgpt-slug-monitor/releases)
+[![Версия](https://img.shields.io/badge/version-0.5.2-blue)](https://github.com/igorsaevets/chatgpt-slug-monitor/releases)
 [![Лицензия](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/Tampermonkey-готов-00485b)](https://www.tampermonkey.net/)
 
