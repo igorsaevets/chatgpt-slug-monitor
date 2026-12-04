@@ -3,6 +3,18 @@
 All notable changes to this project follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.6] – 2026-12-04
+
+### Changed
+- **`POLL_INTERVAL_MS` 5 s → 30 s.** GPT-6.2 Thinking answers in 30–120 s
+  anyway, so polling every 5 s was burning requests for nothing. At 30 s
+  the total poll window is 30 tries × 30 s = **15 minutes**, which
+  comfortably covers even the longest thinking sessions, and the
+  request rate is 6× lower — much less likely to trip ChatGPT's 429
+  throttle we had to add exponential backoff for in v0.5.5.
+- First poll still fires **2.5 s after send** (that catches fast
+  non-thinking replies); only the retry cadence changed.
+
 ## [0.5.5] – 2026-12-04
 
 ### Fixed

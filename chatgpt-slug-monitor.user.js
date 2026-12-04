@@ -3,7 +3,7 @@
 // @name:ru         Монитор подмены модели ChatGPT + Локер
 // @name:zh         ChatGPT 模型替换监控 + 锁定
 // @namespace       https://github.com/igorsaevets/chatgpt-slug-monitor
-// @version         0.5.5
+// @version         0.5.6
 // @description     Detects ChatGPT model_slug substitution per message. Compact translucent brain-icon banner + Ctrl+Alt+M hotkey to apply the preset (target model / max effort / Web search). Picks max effort automatically (High on standard plans, Extra high on Business). Target model is user-configurable from the picker. Rolling log of last 50 replies with one-click copy to clipboard.
 // @description:ru  Показывает реальный model_slug после каждого ответа ChatGPT. Компактный полупрозрачный баннер с иконкой-мозгом + хоткей Ctrl+Alt+M для фиксации пресета (выбранная модель / максимум усилия / Поиск в сети). Усилие берётся на максимум автоматически (High на обычных тарифах, Extra high на Business). Выбор целевой модели — через ⚙️, список читается из пикера твоего аккаунта. История последних 50 ответов + копирование в буфер одним кликом.
 // @description:zh  在每次发送后显示 ChatGPT 实际使用的 model_slug，检测模型替换。紧凑半透明大脑图标横幅 + Ctrl+Alt+M 热键一键锁定预设 (目标模型 / 最高推理 / 网络搜索)。推理强度自动取最大值 (标准套餐 High，Business Extra high)。通过 ⚙️ 可从账户选择器读取并选择目标模型。最近 50 条回复的历史记录，一键复制到剪贴板。
@@ -21,6 +21,17 @@
 
 /*
 Changelog (English, newest first):
+
+v0.5.6 (2026-12-04)
+  Changed:
+    - POLL_INTERVAL_MS 5 s -> 30 s. GPT-6.2 Thinking answers in 30-120 s
+      anyway, and polling every 5 s only burns requests for nothing.
+      At 30 s the total window is 30 tries × 30 s = 15 minutes, which
+      comfortably covers even the longest thinking sessions, and the
+      request rate is 6× lower — much less chance of tripping the 429
+      throttle we had to add exponential backoff for in v0.5.5.
+    - First poll still fires 2.5 s after send (that catches fast
+      non-thinking replies); only the retry cadence changed.
 
 v0.5.5 (2026-12-04)
   Fixed:
@@ -143,7 +154,7 @@ v0.3 (previous baseline)
 
 (function () {
   'use strict';
-  const VERSION = 'v0.5.5';
+  const VERSION = 'v0.5.6';
   const DBG = (...a) => console.log('[slug-mon]', ...a);
   DBG('loaded', VERSION, 'on', location.href);
 
@@ -480,7 +491,7 @@ v0.3 (previous baseline)
   }
 
   const MAX_POLLS = 30;
-  const POLL_INTERVAL_MS = 5000;
+  const POLL_INTERVAL_MS = 30000;
   const RATE_LIMIT_BASE_MS = 5000;
   const RATE_LIMIT_STEP_MS = 2000;
   const RATE_LIMIT_CAP_MS = 20000;
