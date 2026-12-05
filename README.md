@@ -4,7 +4,7 @@
 > real `model_slug` after every reply. One click or `Ctrl+Alt+M` restores your
 > preset (5.6 / High / Web search).
 
-[![Version](https://img.shields.io/badge/version-0.5.7-blue)](https://github.com/igorsaevets/chatgpt-slug-monitor/releases)
+[![Version](https://img.shields.io/badge/version-0.5.8-blue)](https://github.com/igorsaevets/chatgpt-slug-monitor/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/Tampermonkey-ready-00485b)](https://www.tampermonkey.net/)
 

@@ -3,7 +3,7 @@
 > 识别 ChatGPT 静默降级：每条回复后显示实际使用的 `model_slug`。
 > 一键或 `Ctrl+Alt+M` 恢复预设（5.6 / 高推理 / 网络搜索）。
 
-[![版本](https://img.shields.io/badge/version-0.5.7-blue)](https://github.com/igorsaevets/chatgpt-slug-monitor/releases)
+[![版本](https://img.shields.io/badge/version-0.5.8-blue)](https://github.com/igorsaevets/chatgpt-slug-monitor/releases)
 [![许可证](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/Tampermonkey-就绪-00485b)](https://www.tampermonkey.net/)
 

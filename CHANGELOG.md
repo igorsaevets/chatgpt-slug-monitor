@@ -3,6 +3,28 @@
 All notable changes to this project follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.8] – 2026-12-05
+
+### Fixed
+- **The log no longer suggests a switch that did not happen.** v0.5.7 logged
+  the conversation's `default_model_slug` as `project_default`. That field is
+  ChatGPT's default for the *next* message (here `gpt-6-2-thinking`, the
+  "Latest" model), not a model that answered, and it was read as "5.6 planned,
+  then 6.2 did the work" — while all 25 assistant messages of that turn
+  carried `model_slug: gpt-5-6-thinking`. The field is dropped, also from old
+  log entries when they are read or copied. Who answered is `models_in_turn`.
+- **`actual_effort: null` read as "effort lost".** ChatGPT does not always
+  record `thinking_effort` on the answer (a Project chat with connectors had it
+  on none of its 25 messages; temporary chats carry it). The log now says
+  `"not recorded by ChatGPT"`, the effort is taken from any message of the
+  turn, and the banner shows the effort the message was sent with, marked
+  `(as sent)`.
+
+### Added
+- `thought_seconds` in the log and `thought 9m32s` in the banner: reasoning
+  time of the turn (`reasoning_end_time − reasoning_start_time` from the
+  answer's metadata).
+
 ## [0.5.7] – 2026-12-04
 
 ### Fixed

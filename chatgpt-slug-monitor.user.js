@@ -3,7 +3,7 @@
 // @name:ru         Монитор подмены модели ChatGPT + Локер
 // @name:zh         ChatGPT 模型替换监控 + 锁定
 // @namespace       https://github.com/igorsaevets/chatgpt-slug-monitor
-// @version         0.5.7
+// @version         0.5.8
 // @description     Shows which model REALLY answered each ChatGPT message (model_slug + reasoning effort), read from the actual send request and the reply itself. Warns when a message was sent with a model or effort other than your target, and when the picker silently resets to the default. Brain icon / Ctrl+Alt+M applies the preset (target model / max effort / Web search). Rolling log of the last 50 sends with one-click copy.
 // @description:ru  Показывает, какая модель РЕАЛЬНО ответила на каждое сообщение ChatGPT (model_slug + уровень рассуждения): берёт данные из самого запроса отправки и из ответа. Предупреждает, если сообщение ушло не той моделью или не на максимуме, и если пикер молча сбросился на модель по умолчанию. Иконка мозга / Ctrl+Alt+M ставит пресет (целевая модель / максимум усилия / Поиск в сети). Лог последних 50 отправок, копирование одним кликом.
 // @description:zh  显示每条 ChatGPT 消息实际由哪个模型回答 (model_slug + 推理强度)，数据来自真实的发送请求和回复本身。当消息以非目标模型或非最高强度发送、或选择器悄悄重置为默认模型时发出警告。大脑图标 / Ctrl+Alt+M 一键应用预设 (目标模型 / 最高推理 / 网络搜索)。最近 50 次发送的日志，一键复制。
@@ -21,6 +21,17 @@
 
 /*
 Full changelog: CHANGELOG.md in the repository.
+
+v0.5.8 (2026-12-05) - the log says what it means:
+  - "project_default" is gone from the log (also from old entries): it was
+    ChatGPT's default model for the NEXT message (default_model_slug, here
+    gpt-6-2-thinking), not a model that answered, and it was read as a switch.
+    Who answered is "models_in_turn".
+  - "thought_seconds": how long the model reasoned in this turn
+    (reasoning_end_time - reasoning_start_time from the answer's metadata).
+  - "actual_effort": "not recorded by ChatGPT" when the answer carries no
+    thinking_effort (seen in a Project chat with connectors); the banner then
+    shows the effort as sent, marked "(as sent)".
 
 v0.5.7 (2026-12-04) - detection rebuilt on the real send:
   - "Requested" now comes from the actual send (POST /backend-api/f/conversation),
@@ -40,7 +51,7 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
 
 (function () {
   'use strict';
-  const VERSION = 'v0.5.7';
+  const VERSION = 'v0.5.8';
   if (window.__slugMonVersion) {
     console.log('[slug-mon]', VERSION, 'not started:', window.__slugMonVersion, 'is already running in this tab');
     return;
@@ -111,8 +122,17 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
   // ===== ROLLING LOG =====
   const LOG_KEY = '__slug_monitor_log';
   const LOG_MAX = 50;
+  // v0.5.7 logged the chat's default_model_slug as "project_default". It is ChatGPT's
+  // default for the NEXT message, not a model that answered, and it was read as a
+  // switch to that model - old entries are shown without it.
+  function dropStaleFields(e) {
+    if (!e || typeof e !== 'object' || !('project_default' in e)) return e;
+    const c = Object.assign({}, e);
+    delete c.project_default;
+    return c;
+  }
   function readLog() {
-    try { const v = JSON.parse(lsGet(LOG_KEY, '[]')); return Array.isArray(v) ? v : []; }
+    try { const v = JSON.parse(lsGet(LOG_KEY, '[]')); return Array.isArray(v) ? v.map(dropStaleFields) : []; }
     catch { return []; }
   }
   function pushLog(entry) {
@@ -431,7 +451,7 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
       picker: pk ? (pk.innerText || '').trim() : null,
       temporary: /temporary-chat=true/.test(location.search),
       streamEnded: false, done: false, checking: false, recheck: false,
-      actual: null, actualEffort: null, resolved: null, models: [], projectDefault: null,
+      actual: null, actualEffort: null, resolved: null, models: [], thoughtSec: null,
     };
     tr.issues = judgeSent(tr);
     activeTracker = tr;
@@ -533,6 +553,23 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
     const last = leaves.sort((a, b) => (a.message.create_time || 0) - (b.message.create_time || 0)).pop().message;
     return !!(last.author && last.author.role === 'assistant' && (!last.recipient || last.recipient === 'all') && last.status === 'finished_successfully');
   }
+  // Effort and reasoning time of a turn, from its assistant messages (oldest first).
+  // ChatGPT does not always record thinking_effort: a Project chat with connectors
+  // (2026-12-05, 25 messages) had none, while temporary chats carry it on the answer.
+  function turnFacts(asst) {
+    let effort = null, start = null, end = null;
+    asst.forEach(m => {
+      const md = (m && m.metadata) || {};
+      if (md.thinking_effort) effort = md.thinking_effort;
+      if (typeof md.reasoning_start_time === 'number' && (start === null || md.reasoning_start_time < start)) start = md.reasoning_start_time;
+      if (typeof md.reasoning_end_time === 'number' && (end === null || md.reasoning_end_time > end)) end = md.reasoning_end_time;
+    });
+    return { effort, thoughtSec: start !== null && end !== null && end >= start ? Math.round(end - start) : null };
+  }
+  function fmtDur(sec) {
+    if (typeof sec !== 'number' || sec < 0) return '';
+    return sec < 60 ? sec + 's' : Math.floor(sec / 60) + 'm' + String(sec % 60).padStart(2, '0') + 's';
+  }
 
   const CHECK_DELAYS_MS = [1500, 5000, 10000, 20000, 30000, 60000, 60000, 120000, 120000];   // ~7 min after the stream ends
 
@@ -566,7 +603,6 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
       if (r.status === 404) return retry(tr, attempt, 'Conversation not saved yet');
       if (!r.ok) return retry(tr, attempt, 'Backend HTTP ' + r.status);
       const body = await r.json();
-      tr.projectDefault = body.default_model_slug || null;
       const nodes = turnNodes(body.mapping || {}, tr.anchorId, tr.action);
       if (!nodes) return retry(tr, attempt, 'Message not in the conversation yet');
       const asst = nodes.map(n => n.message)
@@ -576,7 +612,9 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
       const last = asst[asst.length - 1];
       tr.actual = last.metadata.model_slug;
       tr.resolved = last.metadata.resolved_model_slug || null;
-      tr.actualEffort = last.metadata.thinking_effort || null;
+      const facts = turnFacts(asst);
+      tr.actualEffort = facts.effort;
+      tr.thoughtSec = facts.thoughtSec;
       tr.models = uniq(asst.map(m => m.metadata.model_slug));
       if (turnComplete(nodes)) return finish(tr, null);
       if (tr === activeTracker) {
@@ -611,30 +649,33 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
       requested: tr.model,
       requested_effort: tr.effort,
       actual: tr.actual,
-      actual_effort: tr.actualEffort,
+      actual_effort: tr.actual ? (tr.actualEffort || 'not recorded by ChatGPT') : null,
       resolved: tr.resolved,
       models_in_turn: tr.models,
       match: served,
       on_target: tr.issues.length === 0,
       issues: tr.issues,
       problem: problem || null,
-      project_default: tr.projectDefault,
+      thought_seconds: tr.thoughtSec,
       temporary: tr.temporary,
       seconds: Math.round((Date.now() - tr.at) / 1000),
     });
-    DBG('send #' + tr.id, 'done:', { requested: tr.model, actual: tr.actual, effort: tr.actualEffort, served, issues: tr.issues, problem });
+    DBG('send #' + tr.id, 'done:', { requested: tr.model, actual: tr.actual, effort: tr.actualEffort, thought: tr.thoughtSec, served, issues: tr.issues, problem });
     if (tr !== activeTracker) return;                      // a newer send owns the banner
-    const eff = tr.actualEffort || tr.effort || 'default';
+    // No recorded effort: show the effort the message was SENT with, marked as such;
+    // for a substituted answer the sent effort says nothing about the other model.
+    const eff = tr.actualEffort || (served ? (tr.effort || 'default') + ' (as sent)' : 'effort not recorded');
+    const thought = typeof tr.thoughtSec === 'number' ? ' · thought ' + fmtDur(tr.thoughtSec) : '';
     const more = tr.models.length > 1 ? 'Models in this turn: ' + tr.models.join(', ') : null;
     const res = tr.resolved && tr.resolved !== tr.actual ? ' (resolved: ' + tr.resolved + ')' : '';
     if (!tr.actual) {
       status(['⚠ Could not confirm the model', problem || '?', 'Sent: ' + tr.model + ' · ' + (tr.effort || 'default')], 'warn');
     } else if (served === false) {
-      status(['❌ SUBSTITUTED', 'Sent: ' + tr.model + ' · ' + (tr.effort || 'default'), 'Answered: ' + tr.actual + ' · ' + eff + res, more], 'err', 20000);
+      status(['❌ SUBSTITUTED', 'Sent: ' + tr.model + ' · ' + (tr.effort || 'default'), 'Answered: ' + tr.actual + ' · ' + eff + thought + res, more], 'err', 20000);
     } else if (tr.issues.length) {
-      status(['⚠ Answered as sent, but not your target', 'Model: ' + tr.actual + ' · ' + eff + res, '⚠ ' + tr.issues.join('; '), 'Press 🧠 before the next message', more], 'warn', 20000);
+      status(['⚠ Answered as sent, but not your target', 'Model: ' + tr.actual + ' · ' + eff + thought + res, '⚠ ' + tr.issues.join('; '), 'Press 🧠 before the next message', more], 'warn', 20000);
     } else {
-      status(['✓ ' + tr.actual + ' · ' + eff + res, 'Sent = answered · target ' + tr.target, more], 'ok', 6000);
+      status(['✓ ' + tr.actual + ' · ' + eff + thought + res, 'Sent = answered · target ' + tr.target, more], 'ok', 6000);
     }
   }
 
