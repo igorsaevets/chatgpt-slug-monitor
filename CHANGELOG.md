@@ -3,6 +3,15 @@
 All notable changes to this project follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.9] – 2026-12-06
+
+### Changed
+- **Moved out of the way of ChatGPT's own top-right buttons.** The banner used
+  to sit at `top: 12; right: 12` and overlapped «Персонализация», the account
+  icon and the chat's Share button. It now sits at `right: 200`, which keeps
+  it clear of the top-right menu on any viewport ≥ 1280 px wide. Logic
+  unchanged; purely a CSS position tweak.
+
 ## [0.5.8] – 2026-12-05
 
 ### Fixed

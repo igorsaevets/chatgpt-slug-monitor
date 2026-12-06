@@ -3,7 +3,7 @@
 // @name:ru         Монитор подмены модели ChatGPT + Локер
 // @name:zh         ChatGPT 模型替换监控 + 锁定
 // @namespace       https://github.com/igorsaevets/chatgpt-slug-monitor
-// @version         0.5.8
+// @version         0.5.9
 // @description     Shows which model REALLY answered each ChatGPT message (model_slug + reasoning effort), read from the actual send request and the reply itself. Warns when a message was sent with a model or effort other than your target, and when the picker silently resets to the default. Brain icon / Ctrl+Alt+M applies the preset (target model / max effort / Web search). Rolling log of the last 50 sends with one-click copy.
 // @description:ru  Показывает, какая модель РЕАЛЬНО ответила на каждое сообщение ChatGPT (model_slug + уровень рассуждения): берёт данные из самого запроса отправки и из ответа. Предупреждает, если сообщение ушло не той моделью или не на максимуме, и если пикер молча сбросился на модель по умолчанию. Иконка мозга / Ctrl+Alt+M ставит пресет (целевая модель / максимум усилия / Поиск в сети). Лог последних 50 отправок, копирование одним кликом.
 // @description:zh  显示每条 ChatGPT 消息实际由哪个模型回答 (model_slug + 推理强度)，数据来自真实的发送请求和回复本身。当消息以非目标模型或非最高强度发送、或选择器悄悄重置为默认模型时发出警告。大脑图标 / Ctrl+Alt+M 一键应用预设 (目标模型 / 最高推理 / 网络搜索)。最近 50 次发送的日志，一键复制。
@@ -21,6 +21,12 @@
 
 /*
 Full changelog: CHANGELOG.md in the repository.
+
+v0.5.9 (2026-12-06) - out of the way of ChatGPT's own top-right buttons:
+  - The banner used to sit at top:12 right:12 and overlap "Персонализация",
+    the account icon and the Share button of the chat. Moved to right:200
+    so it is clear of the top-right menu on a 1280+ wide viewport. Logic
+    unchanged.
 
 v0.5.8 (2026-12-05) - the log says what it means:
   - "project_default" is gone from the log (also from old entries): it was
@@ -51,7 +57,7 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
 
 (function () {
   'use strict';
-  const VERSION = 'v0.5.8';
+  const VERSION = 'v0.5.9';
   if (window.__slugMonVersion) {
     console.log('[slug-mon]', VERSION, 'not started:', window.__slugMonVersion, 'is already running in this tab');
     return;
@@ -252,7 +258,9 @@ v0.5.7 (2026-12-04) - detection rebuilt on the real send:
     style.id = BANNER_ID + '_style';
     style.textContent = `
       #${BANNER_ID} {
-        position: fixed; top: 12px; right: 12px; z-index: 9999999;
+        /* right:200 keeps the banner clear of ChatGPT's own top-right menu
+           (Персонализация / account / Share) on a 1280+ wide viewport. */
+        position: fixed; top: 12px; right: 200px; z-index: 9999999;
         box-sizing: border-box; max-width: 360px;
         display: flex; align-items: flex-start; gap: 8px;
         padding: 6px 10px; border-radius: 12px;
